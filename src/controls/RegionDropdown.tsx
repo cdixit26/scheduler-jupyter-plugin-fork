@@ -62,10 +62,13 @@ export function RegionDropdown(props: Props) {
   if (!regionsList) {
     const regions = useRegion(projectId, setLoaderRegion);
 
-    regionStrList = useMemo(
-      () => regions.map(region => region.name),
-      [regions]
-    );
+    regionStrList = useMemo(() => {
+      const names = regions.map(item => item.name);
+      if (region && !names.includes(region)) {
+        return [region, ...names];
+      }
+      return names;
+    }, [regions, region]);
   }
 
   return (

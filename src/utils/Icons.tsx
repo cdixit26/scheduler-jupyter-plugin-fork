@@ -45,6 +45,10 @@ import SuccessCircleIcon from '../../style/icons/success-circle-icon.svg';
 import FailedCircleIcon from '../../style/icons/failed-circle-icon.svg';
 import OrangeCircle from '../../style/icons/orange_icon.svg';
 import GreyCircle from '../../style/icons/grey_icon.svg';
+import OrchestrationPipelineIcon from '../../style/icons/orchestration_pipeline_icon.svg';
+import DeploymentConfigIcon from '../../style/icons/deployment_config_icon.svg';
+import PipelinesManagementIcon from '../../style/icons/pipelines_management_icon.svg';
+import YamlFileIcon from '../../style/icons/yaml_file_icon.svg';
 
 export const iconCluster = new LabIcon({
   name: 'launcher:clusters-icon',
@@ -187,4 +191,24 @@ export const IconOrangeCircle = new LabIcon({
 export const IconGreyCircle = new LabIcon({
   name: 'launcher:grey-circle-icon',
   svgstr: GreyCircle
+});
+
+export const iconOrchestrationPipeline = new LabIcon({
+  name: 'scheduler:orchestration-pipeline-icon',
+  svgstr: OrchestrationPipelineIcon
+});
+
+export const iconDeploymentConfig = new LabIcon({
+  name: 'scheduler:deployment-config-icon',
+  svgstr: DeploymentConfigIcon
+});
+
+export const iconPipelinesManagement = new LabIcon({
+  name: 'scheduler:pipelines-management-icon',
+  svgstr: PipelinesManagementIcon
+});
+
+export const iconYamlFile = new LabIcon({
+  name: 'scheduler:yaml-file-icon',
+  svgstr: YamlFileIcon
 });

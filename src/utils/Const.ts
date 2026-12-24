@@ -30,6 +30,15 @@ export const GCS_PLUGIN_ID = 'gcs-jupyter-plugin:plugin';
 
 export const WORKFLOW_WIDGET_ID = 'workflow-widget';
 export const WORKFLOW_WIDGET_TITLE = 'Cloud Workflows';
+export const SCHEDULER_SETTINGS_COMMAND = 'cloud-scheduler-settings:configure';
+export const WORKFLOW_INIT_WIDGET_ID = 'workflow-initialize-pipeline-widget';
+export const WORKFLOW_DEPLOYMENT_CONFIG_WIDGET_ID =
+  'workflow-deployment-config-widget';
+export const WORKFLOW_PIPELINES_MGMT_WIDGET_ID =
+  'workflow-pipelines-management-widget';
+export const WORKFLOW_INFO_WIDGET_ID = 'workflow-orchestration-info-widget';
+export const WORKFLOW_ARTIFACTS_BUCKET_TOOLTIP =
+  'GCS bucket for storing orchestration pipeline artifacts (source code, dependencies) uploaded during deployment.';
 
 export const gcpServiceUrls = (async () => {
   return await ConfigService.gcpServiceUrlsAPI();

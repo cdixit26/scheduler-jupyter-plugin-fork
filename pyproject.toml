@@ -36,6 +36,7 @@ dependencies = [
     "cron-descriptor>=1.4.5",
     "gcs-jupyter-plugin",
     "google-cloud-kms",
+    "PyYAML",
 ]
 dynamic = ["version", "description", "authors", "urls", "keywords"]
 
@@ -57,6 +58,9 @@ fields = ["description", "authors", "urls", "keywords"]
 [tool.hatch.build.targets.sdist]
 artifacts = ["scheduler_jupyter_plugin/labextension"]
 exclude = [".github", "binder"]
+
+[tool.hatch.build.targets.wheel]
+exclude = ["share/jupyter/labextensions/scheduler-jupyter-plugin/install.json"]
 
 [tool.hatch.build.targets.wheel.shared-data]
 "scheduler_jupyter_plugin/labextension" = "share/jupyter/labextensions/scheduler-jupyter-plugin"

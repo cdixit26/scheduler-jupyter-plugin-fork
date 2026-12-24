@@ -1,0 +1,19 @@
+environments:
+  srg:
+    project: "dataproc-jupyter-extension-dev"
+
+    region: "us-central1"
+
+    composer_environment: "workflows-env-airflow3"
+
+    artifact_storage:
+      bucket: "srg-test-1224"
+      path_prefix: pipelines
+
+    variables:
+      # TODO: Replace with your service account
+      service_account: "YOUR_SERVICE_ACCOUNT"
+      network_uri: projects/dataproc-jupyter-extension-dev/global/networks/default
+
+    pipelines:
+      - source: srg-pipeline.yaml

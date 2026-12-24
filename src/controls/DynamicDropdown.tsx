@@ -55,9 +55,13 @@ export function DynamicDropdown(
     >
 ) {
   const { value, fetchFunc, label, loaderProjectId, ...remainderProps } = props;
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(value ?? '');
   const [filteredList, setFilteredList] = useState<string[]>([]);
   const currentSearch = useRef(search);
+
+  useEffect(() => {
+    setSearch(value ?? '');
+  }, [value]);
 
   const debouncedFetch = useCallback(
     handleDebounce((search: string) => {
@@ -85,17 +89,19 @@ export function DynamicDropdown(
   const [hoistedValue, setHoistedValue] = useState(value);
 
   const finalList = useMemo(() => {
+    const base = [...filteredList];
     if (
-      value &&
-      value.length > 0 &&
-      !filteredList.find(item => item === hoistedValue)
+      hoistedValue &&
+      hoistedValue.length > 0 &&
+      !base.includes(hoistedValue)
     ) {
-      // If the hoisted value is not in the results from the API
-      // call, prepend it.
-      return [hoistedValue, ...filteredList];
+      base.unshift(hoistedValue);
     }
-    return filteredList;
-  }, [filteredList, hoistedValue]) as string[];
+    if (value && value.length > 0 && !base.includes(value)) {
+      base.unshift(value);
+    }
+    return base;
+  }, [filteredList, hoistedValue, value]) as string[];
 
   return (
     <Autocomplete

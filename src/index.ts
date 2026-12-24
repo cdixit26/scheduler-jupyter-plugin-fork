@@ -40,7 +40,10 @@ import {
 import { WorkflowWidget } from './workflows/widgets/WorkflowWidget';
 import { requestAPI } from './handler/Handler';
 
-import { iconScheduledNotebooks } from './utils/Icons';
+import {
+  iconOrchestrationPipeline,
+  iconScheduledNotebooks
+} from './utils/Icons';
 
 /**
  * Initialization data for the scheduler-jupyter-plugin extension.
@@ -66,12 +69,18 @@ const plugin: JupyterFrontEndPlugin<void> = {
     try {
       const pluginSettings: any = await requestAPI('settings');
       if (pluginSettings?.enable_workflow_scheduler) {
-        const workflowWidget = new WorkflowWidget(themeManager);
+        const workflowWidget = new WorkflowWidget(
+          app as JupyterLab,
+          themeManager
+        );
 
         panelWorkflow = new Panel();
         panelWorkflow.id = 'workflow-tab';
         panelWorkflow.title.caption = WORKFLOW_WIDGET_TITLE;
+        panelWorkflow.title.icon = iconOrchestrationPipeline;
         panelWorkflow.title.className = 'panel-icons-custom-style';
+        panelWorkflow.node.style.display = 'flex';
+        panelWorkflow.node.style.flexDirection = 'column';
         panelWorkflow.addWidget(workflowWidget);
 
         app.shell.add(panelWorkflow, 'left', { rank: 1003 });

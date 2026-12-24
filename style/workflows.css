@@ -1,0 +1,733 @@
+/* Workflow Orchestration Panel & Views */
+
+.workflow-panel-root {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+  overflow: hidden;
+}
+
+.workflow-title-bar {
+  padding: 10px 14px;
+  text-transform: none;
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0;
+  border-bottom: var(--jp-border-width) solid var(--jp-border-color2);
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color0);
+}
+
+.workflow-title-container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.workflow-title-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflow-preview-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 5px;
+  border-radius: 2px;
+  background-color: var(--jp-inverse-layout-color2);
+  color: var(--jp-ui-inverse-font-color1);
+  letter-spacing: 0.4px;
+}
+
+.workflow-title-refresh-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  padding: 4px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: var(--jp-ui-font-color1);
+}
+
+.workflow-title-refresh-btn:hover {
+  background: var(--jp-layout-color2);
+}
+
+.workflow-title-refresh-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@keyframes workflow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.workflow-title-refresh-spinning {
+  animation: workflow-spin 0.9s linear infinite;
+}
+
+.workflow-sidebar-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workflow-sidebar-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.workflow-center-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 28px 16px;
+  text-align: center;
+  gap: 12px;
+}
+
+.workflow-center-state .login-error {
+  font-size: 15px;
+  font-weight: 600;
+  padding: 12px 8px;
+  line-height: 1.45;
+  color: var(--jp-ui-font-color0);
+}
+
+.workflow-center-state .signin-google-icon {
+  margin-top: 4px;
+}
+
+.workflow-error-detail-text {
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.workflow-tree-empty-hint {
+  padding: 4px 12px 6px 36px;
+  font-size: 12px;
+  color: var(--jp-ui-font-color2);
+  font-style: italic;
+}
+
+.workflow-state-message {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--jp-ui-font-color0);
+  line-height: 1.5;
+}
+
+.workflow-api-error-container {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workflow-api-error-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--jp-error-color1);
+}
+
+.workflow-api-error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.workflow-api-error-item {
+  padding: 8px 10px;
+  border-radius: 4px;
+  border: 1px solid var(--jp-border-color2);
+  background: var(--jp-layout-color0);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.workflow-api-enable-link {
+  color: var(--jp-brand-color1);
+  text-decoration: none;
+  font-weight: 500;
+}
+
+.workflow-api-enable-link:hover {
+  text-decoration: underline;
+}
+
+.workflow-empty-state {
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workflow-empty-text {
+  font-size: 13px;
+  color: var(--jp-ui-font-color1);
+  margin: 0;
+}
+
+.workflow-primary-btn {
+  width: 100%;
+  padding: 7px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  border: none;
+  border-radius: 3px;
+  background-color: #0e639c;
+  color: #fff;
+  cursor: pointer;
+  text-align: center;
+  font-family: inherit;
+}
+
+.workflow-primary-btn:hover {
+  background-color: #17b;
+}
+
+.workflow-learn-more-text {
+  font-size: 13px;
+  color: var(--jp-ui-font-color1);
+  margin-top: 2px;
+}
+
+.workflow-learn-more-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--jp-brand-color1);
+  cursor: pointer;
+  font-size: inherit;
+  font-family: inherit;
+  text-decoration: none;
+}
+
+.workflow-learn-more-link:hover {
+  text-decoration: underline;
+}
+
+.workflow-tree-container {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+}
+
+.workflow-tree-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--jp-ui-font-color1);
+  user-select: none;
+  gap: 6px;
+}
+
+.workflow-tree-row:hover {
+  background: var(--jp-layout-color2);
+}
+
+.workflow-tree-row-selected {
+  background: var(--jp-layout-color2);
+  color: var(--jp-ui-font-color0);
+  font-weight: 500;
+}
+
+.workflow-tree-row-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.workflow-tree-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workflow-tree-child-row {
+  padding-left: 34px;
+}
+
+.workflow-tree-top-item {
+  padding-left: 22px;
+}
+
+.workflow-tree-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.workflow-tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  color: var(--jp-ui-font-color2);
+}
+
+.workflow-tree-add-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  border-radius: 3px;
+  padding: 2px;
+  cursor: pointer;
+  color: var(--jp-ui-font-color1);
+  flex-shrink: 0;
+}
+
+.workflow-tree-add-btn:hover {
+  background: var(--jp-layout-color3);
+}
+
+.workflow-settings-section {
+  flex-shrink: 0;
+  border-top: 1px solid var(--jp-border-color2);
+  background: var(--jp-layout-color1);
+}
+
+.workflow-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 14px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  color: var(--jp-ui-font-color1);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  font-family: inherit;
+}
+
+.workflow-settings-row:hover {
+  background: var(--jp-layout-color2);
+}
+
+/* Initialize Orchestration Pipeline Form */
+
+.workflow-init-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  display: flex;
+  justify-content: center;
+  padding: 40px 24px;
+  box-sizing: border-box;
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+}
+
+.workflow-init-card {
+  width: 100%;
+  max-width: 560px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.workflow-init-header {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.workflow-init-title {
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--jp-ui-font-color0);
+  margin: 0;
+}
+
+.workflow-init-subtitle {
+  font-size: 13px;
+  color: var(--jp-ui-font-color2);
+  margin: 0;
+}
+
+.workflow-init-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+
+/* Orchestration Pipeline Info View */
+
+.workflow-info-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  padding: 28px 36px;
+  box-sizing: border-box;
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+}
+
+.workflow-info-container {
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.workflow-info-heading {
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--jp-ui-font-color0);
+  margin: 0;
+}
+
+.workflow-info-overview {
+  padding: 14px 16px;
+  border-radius: 4px;
+  background: var(--jp-layout-color2);
+  border-left: 3px solid #1976d2;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.workflow-info-paragraph {
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+
+.workflow-info-code-inline {
+  font-family: var(--jp-code-font-family);
+  color: var(--jp-brand-color1);
+  background: var(--jp-layout-color2);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.workflow-info-subheading {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--jp-ui-font-color0);
+  margin: 4px 0 0;
+}
+
+.workflow-info-concepts-list {
+  list-style: disc;
+  padding-left: 20px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.workflow-info-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 3px;
+  background-color: #1976d2;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  margin-right: 6px;
+}
+
+.workflow-info-spec-block {
+  background: var(--jp-layout-color0);
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  padding: 16px;
+  overflow-x: auto;
+  font-family: var(--jp-code-font-family);
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--jp-ui-font-color0);
+  margin: 0;
+}
+
+/* Deployment Configuration View */
+
+.workflow-deploy-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  padding: 24px 28px;
+  box-sizing: border-box;
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+}
+
+.workflow-deploy-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.workflow-deploy-title {
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--jp-ui-font-color0);
+  margin: 0;
+}
+
+.workflow-deploy-subtitle {
+  font-size: 13px;
+  color: var(--jp-ui-font-color2);
+  margin: 6px 0 20px;
+  line-height: 1.5;
+}
+
+.workflow-deploy-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.workflow-env-list {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.workflow-env-card {
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 6px;
+  background: var(--jp-layout-color0);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.workflow-env-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.workflow-env-name-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 240px;
+}
+
+.workflow-env-caption {
+  font-size: 12px;
+  color: var(--jp-ui-font-color2);
+}
+
+.workflow-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-transform: uppercase;
+  color: var(--jp-ui-font-color2);
+  margin-bottom: 10px;
+}
+
+.workflow-section-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.workflow-kv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.workflow-resource-card {
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  padding: 14px;
+  background: var(--jp-layout-color1);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.workflow-resource-top-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Pipelines Management View */
+
+.workflow-mgmt-page {
+  height: 100%;
+  overflow-y: auto;
+  background: var(--jp-layout-color1);
+  color: var(--jp-ui-font-color1);
+  padding: 24px 28px;
+  box-sizing: border-box;
+  font-family: Roboto, var(--jp-ui-font-family), sans-serif;
+}
+
+.workflow-mgmt-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+.workflow-mgmt-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--jp-ui-font-color0);
+  margin: 0;
+  word-break: break-word;
+}
+
+.workflow-mgmt-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.workflow-mgmt-env-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 4px;
+  border: 1px solid var(--jp-border-color2);
+  background: var(--jp-layout-color0);
+}
+
+.workflow-mgmt-filter-bar {
+  margin-bottom: 14px;
+}
+
+.workflow-mgmt-table-wrap {
+  border: 1px solid var(--jp-border-color2);
+  border-radius: 4px;
+  background: var(--jp-layout-color0);
+  overflow-x: auto;
+}
+
+.workflow-status-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.workflow-pipeline-link {
+  color: #3794ff;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-size: inherit;
+  font-family: inherit;
+  text-align: left;
+}
+
+.workflow-pipeline-link:hover {
+  text-decoration: underline;
+}
+
+.workflow-mgmt-empty {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--jp-ui-font-color2);
+  font-size: 13px;
+}
+
+button.workflow-action-btn {
+  background-color: #0e639c;
+  color: #fff;
+  text-transform: none;
+  box-shadow: none;
+}
+
+button.workflow-action-btn:hover {
+  background-color: #17b;
+  box-shadow: none;
+}
+
+button.workflow-action-btn:disabled {
+  background-color: rgb(14 99 156 / 40%);
+  color: rgb(255 255 255 / 55%);
+}
+
+.workflow-dialog-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+
+.workflow-alert-spacer {
+  margin-bottom: 14px;
+}
+
+.workflow-mgmt-env-field {
+  min-width: 200px;
+  flex: 1 1 200px;
+}
+
+.workflow-env-dirty-badge {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--jp-warn-color1, #ed6c02);
+}
+
+.workflow-code-textarea textarea {
+  font-family: var(--jp-code-font-family);
+  font-size: 12px;
+}
+
+.workflow-env-name-input input {
+  font-size: 18px;
+  font-weight: 500;
+}

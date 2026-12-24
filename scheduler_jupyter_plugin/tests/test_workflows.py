@@ -180,27 +180,45 @@ def test_run_gcloud_subcommand_in_dir(tmp_path, monkeypatch):
     logger = MagicMock()
     client = workflow_service.Client({"access_token": "t", "project_id": "p", "region_id": "r"}, logger, None)
     target = str(tmp_path)
-    
-    async def mock_sub(cmd):
-        return f"Ran {cmd}"
-    
-    monkeypatch.setattr(workflow_service, "async_run_gcloud_subcommand", mock_sub)
+    orig_dir = os.getcwd()
+    captured_calls = []
 
-    # Test cmd passed as list
+    class FakeProcess:
+        def __init__(self, returncode=0, stdout=b"ok", stderr=b""):
+            self.returncode = returncode
+            self._stdout = stdout
+            self._stderr = stderr
+
+        async def communicate(self):
+            return self._stdout, self._stderr
+
+    async def mock_exec(*args, **kwargs):
+        captured_calls.append((args, kwargs))
+        return FakeProcess(returncode=0, stdout=b"Ran ok")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", mock_exec)
+
+    # Test cmd passed as list (leading gcloud stripped)
     res_list = asyncio.run(client._run_gcloud_subcommand_in_dir(["gcloud", "sub", "cmd"], target))
-    assert res_list == "Ran gcloud sub cmd"
+    assert res_list == "Ran ok"
+    assert captured_calls[0][0] == ("gcloud", "sub", "cmd")
+    assert captured_calls[0][1]["cwd"] == target
+    assert os.getcwd() == orig_dir
 
     # Test cmd passed as string
-    res_str = asyncio.run(client._run_gcloud_subcommand_in_dir("gcloud sub cmd", target))
-    assert res_str == "Ran gcloud sub cmd"
+    res_str = asyncio.run(client._run_gcloud_subcommand_in_dir("beta init", target))
+    assert res_str == "Ran ok"
+    assert captured_calls[1][0] == ("gcloud", "beta", "init")
+    assert captured_calls[1][1]["cwd"] == target
 
-    # Test directory restoration in finally block even on error
-    orig_dir = os.getcwd()
-    async def mock_sub_err(cmd):
-        raise RuntimeError("subcommand error")
-    monkeypatch.setattr(workflow_service, "async_run_gcloud_subcommand", mock_sub_err)
-    with pytest.raises(RuntimeError, match="subcommand error"):
+    # Test non-zero exit code raises CalledProcessError with stderr without mutating cwd
+    async def mock_exec_fail(*args, **kwargs):
+        return FakeProcess(returncode=1, stdout=b"", stderr=b"gcloud init failed")
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", mock_exec_fail)
+    with pytest.raises(subprocess.CalledProcessError) as exc_info:
         asyncio.run(client._run_gcloud_subcommand_in_dir("cmd", target))
+    assert exc_info.value.stderr == "gcloud init failed"
     assert os.getcwd() == orig_dir
 
 
@@ -213,7 +231,14 @@ def test_open_jupyter_lab_in_dir(tmp_path, monkeypatch):
         monkeypatch.setattr(workflow_service, "sys", MagicMock(executable="/usr/bin/python3"))
         client._open_jupyter_lab_in_dir(target)
         mock_popen.assert_called_once_with(
-            ["/usr/bin/python3", "-m", "jupyter", "lab", target],
+            [
+                "/usr/bin/python3",
+                "-m",
+                "jupyter",
+                "lab",
+                "--SchedulerPluginConfig.enable_workflow_scheduler=True",
+                target,
+            ],
             cwd=target,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -225,7 +250,14 @@ def test_open_jupyter_lab_in_dir(tmp_path, monkeypatch):
         monkeypatch.setattr(workflow_service, "sys", MagicMock(executable=""))
         client._open_jupyter_lab_in_dir(target)
         mock_popen.assert_called_once_with(
-            ["python", "-m", "jupyter", "lab", target],
+            [
+                "python",
+                "-m",
+                "jupyter",
+                "lab",
+                "--SchedulerPluginConfig.enable_workflow_scheduler=True",
+                target,
+            ],
             cwd=target,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
@@ -597,3 +629,409 @@ async def test_initialize_pipeline_top_level_exception(tmp_path, monkeypatch):
     res = await c.initialize_orchestration_pipeline()
     assert res["status_code"] == 500
     assert "Top level crash" in res["error"]
+
+
+def test_client_init_maps_region_and_scheduler_service():
+    logger = MagicMock()
+    creds = {
+        "access_token": "tok",
+        "project_id": "default-proj",
+        "region_id": "us-east1",
+        "gcp_project_id": "form-proj",
+        "region": "us-west1",
+        "scheduler_service": "my-composer-env",
+    }
+    client = workflow_service.Client(creds, logger, None)
+    assert client.gcp_project_id == "form-proj"
+    assert client.region_id == "us-west1"
+    assert client.composer_environment == "my-composer-env"
+
+
+async def test_create_pipeline_controller(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+
+    # Missing body
+    res_empty = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/create-pipeline",
+        method="POST",
+        body="",
+        raise_error=False,
+    )
+    assert res_empty.code == 400
+
+    # Validation error
+    res_invalid = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/create-pipeline",
+        method="POST",
+        body=json.dumps({}),
+        raise_error=False,
+    )
+    assert res_invalid.code == 400
+
+    # Success
+    monkeypatch.setattr(
+        workflow_service.Client,
+        "create_pipeline",
+        lambda self, name: {
+            "success": True,
+            "status_code": 200,
+            "file_name": f"{name}.yaml",
+        },
+    )
+    res_ok = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/create-pipeline",
+        method="POST",
+        body=json.dumps({"pipelineName": "demo-pipe"}),
+        raise_error=False,
+    )
+    assert res_ok.code == 200
+    assert json.loads(res_ok.body)["file_name"] == "demo-pipe.yaml"
+
+
+def test_create_pipeline_service(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "r"},
+        MagicMock(),
+        None,
+    )
+
+    # Empty name
+    assert client.create_pipeline("   ")["status_code"] == 400
+
+    # Reserved name
+    assert client.create_pipeline("deployment")["status_code"] == 400
+
+    # Invalid characters / path traversal
+    assert client.create_pipeline("../evil")["status_code"] == 400
+
+    # Valid creation
+    res = client.create_pipeline("my-new-pipe")
+    assert res["success"] is True
+    assert res["file_name"] == "my-new-pipe.yaml"
+    created_path = tmp_path / "my-new-pipe.yaml"
+    assert created_path.exists()
+    content = created_path.read_text(encoding="utf-8")
+    assert "pipelineId: my-new-pipe" in content
+    assert "projectId: {{ project }}" in content
+    assert "actions: []" in content
+
+    # Duplicate creation fails
+    res_dup = client.create_pipeline("my-new-pipe.yaml")
+    assert res_dup["success"] is False
+    assert res_dup["status_code"] == 400
+    assert "already exists" in res_dup["error"]
+
+
+async def test_deployment_config_controller(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+
+    monkeypatch.setattr(
+        workflow_service.Client,
+        "get_deployment_config",
+        lambda self: {"success": True, "status_code": 200, "exists": True, "environments": {}},
+    )
+    res_get = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/deployment-config",
+        method="GET",
+    )
+    assert res_get.code == 200
+    assert json.loads(res_get.body)["exists"] is True
+
+    res_post_empty = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/deployment-config",
+        method="POST",
+        body="",
+        raise_error=False,
+    )
+    assert res_post_empty.code == 400
+
+    monkeypatch.setattr(
+        workflow_service.Client,
+        "save_deployment_config",
+        lambda self, envs: {"success": True, "status_code": 200, "message": "Saved"},
+    )
+    res_post = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/deployment-config",
+        method="POST",
+        body=json.dumps({"environments": {"dev": {"project": "p1", "region": "us-central1"}}}),
+    )
+    assert res_post.code == 200
+    assert json.loads(res_post.body)["success"] is True
+
+
+def test_get_and_save_deployment_config_service(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "r"},
+        MagicMock(),
+        None,
+    )
+
+    # Not found initially
+    res_missing = client.get_deployment_config()
+    assert res_missing["success"] is True
+    assert res_missing["exists"] is False
+
+    # Empty env name rejected
+    res_empty_env = client.save_deployment_config({"   ": {"project": "p1"}})
+    assert res_empty_env["status_code"] == 400
+
+    # Invalid resource YAML rejected
+    res_bad_yaml = client.save_deployment_config(
+        {
+            "dev": {
+                "project": "p1",
+                "resources": [
+                    {
+                        "type": "bigquery.dataset",
+                        "name": "ds1",
+                        "definition": "key: [unclosed",
+                    }
+                ],
+            }
+        }
+    )
+    assert res_bad_yaml["status_code"] == 400
+    assert "Invalid YAML definition" in res_bad_yaml["error"]
+
+    # Valid save & read round-trip
+    save_res = client.save_deployment_config(
+        {
+            "dev": {
+                "project": "my-proj",
+                "region": "us-central1",
+                "composer_environment": "comp-1",
+                "artifact_storage": {"bucket": "my-bkt", "path_prefix": "pipelines"},
+                "pipelines": [{"source": "pipe1.yaml"}],
+                "variables": {"service_account": "sa@proj.iam.gserviceaccount.com"},
+                "resources": [
+                    {"type": "resourceProfile", "name": "prof1", "path": "profiles/p.yaml"},
+                    {
+                        "type": "bigquery.dataset",
+                        "name": "ds1",
+                        "parent": "projects/my-proj",
+                        "definition": "location: US",
+                    },
+                ],
+            }
+        }
+    )
+    assert save_res["success"] is True
+    assert (tmp_path / "deployment.yaml").exists()
+
+    get_res = client.get_deployment_config()
+    assert get_res["success"] is True
+    assert get_res["exists"] is True
+    dev = get_res["environments"]["dev"]
+    assert dev["project"] == "my-proj"
+    assert dev["composer_environment"] == "comp-1"
+    assert dev["artifact_storage"]["bucket"] == "my-bkt"
+    assert dev["pipelines"] == [{"source": "pipe1.yaml"}]
+    assert dev["variables"]["service_account"] == "sa@proj.iam.gserviceaccount.com"
+    assert len(dev["resources"]) == 2
+    assert dev["resources"][0]["path"] == "profiles/p.yaml"
+    assert "location: US" in dev["resources"][1]["definition"]
+
+
+async def test_resource_types_controller_and_service(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+
+    async def mock_sub(cmd):
+        return json.dumps(
+            [
+                {"type": "bigquery.dataset", "description": "BQ dataset", "parent_type": None},
+                {"type": "storage.bucket", "description": "GCS bucket", "parent_type": None},
+            ]
+        )
+
+    monkeypatch.setattr(workflow_service, "async_run_gcloud_subcommand", mock_sub)
+
+    res = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/resource-types",
+        method="GET",
+    )
+    assert res.code == 200
+    body = json.loads(res.body)
+    assert body["success"] is True
+    type_names = [t["type"] for t in body["resource_types"]]
+    assert type_names == ["resourceProfile", "bigquery.dataset", "storage.bucket"]
+
+
+async def test_list_pipelines_controller_and_service(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+
+    # Missing params -> 400
+    res_missing = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipelines",
+        method="GET",
+        raise_error=False,
+    )
+    assert res_missing.code == 400
+
+    # Valid list response
+    async def mock_list_cmd(cmd):
+        assert "--runner=projects/p1/locations/us-central1/environments/env1" in cmd
+        return json.dumps(
+            [
+                {
+                    "pipeline_id": "test-pipe",
+                    "version": "local-abc123",
+                    "deployment": "dev",
+                    "bundle": "bundle-local-test",
+                    "owner": "data-eng-team",
+                    "status": "Healthy",
+                    "is_paused": False,
+                }
+            ]
+        )
+
+    monkeypatch.setattr(workflow_service, "async_run_gcloud_subcommand", mock_list_cmd)
+    res_ok = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipelines",
+        method="GET",
+        params={"project_id": "p1", "region_id": "us-central1", "composer_environment": "env1"},
+    )
+    assert res_ok.code == 200
+    body = json.loads(res_ok.body)
+    assert body["success"] is True
+    assert len(body["pipelines"]) == 1
+    assert body["pipelines"][0]["pipeline_id"] == "test-pipe"
+    assert body["pipelines"][0]["is_paused"] is False
+
+
+async def test_pipeline_action_controller_and_service(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+
+    # Unsupported action -> 400
+    res_bad = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipeline-action",
+        method="POST",
+        body=json.dumps(
+            {
+                "action": "delete",
+                "pipelineId": "p1",
+                "bundle": "b1",
+                "projectId": "proj1",
+                "regionId": "us-central1",
+                "composerEnvironment": "comp1",
+            }
+        ),
+        raise_error=False,
+    )
+    assert res_bad.code == 400
+
+    # Trigger success
+    captured = []
+
+    async def mock_action_cmd(cmd):
+        captured.append(cmd)
+        return "Triggered"
+
+    monkeypatch.setattr(workflow_service, "async_run_gcloud_subcommand", mock_action_cmd)
+
+    res_ok = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipeline-action",
+        method="POST",
+        body=json.dumps(
+            {
+                "action": "trigger",
+                "pipelineId": "my-pipe",
+                "bundle": "bundle-1",
+                "projectId": "proj1",
+                "regionId": "us-central1",
+                "composerEnvironment": "comp1",
+            }
+        ),
+    )
+    assert res_ok.code == 200
+    body = json.loads(res_ok.body)
+    assert body["success"] is True
+    assert "triggered" in body["message"]
+    assert (
+        captured[0]
+        == "beta orchestration-pipelines trigger --bundle=bundle-1 --pipeline=my-pipe --runner=projects/proj1/locations/us-central1/environments/comp1 --async"
+    )
+
+
+@pytest.mark.asyncio
+async def test_initialize_pipeline_rejects_unsafe_identifiers(tmp_path):
+    logger = MagicMock()
+    base = {
+        "access_token": "t",
+        "project_id": "valid-proj",
+        "region_id": "us-central1",
+        "artifacts_bucket": "my-valid-bucket",
+        "environment_id": "dev",
+        "pipeline_id": "my-pipe",
+        "path": str(tmp_path),
+    }
+
+    bad_env = workflow_service.Client({**base, "environment_id": "dev --flag"}, logger)
+    res_env = await bad_env.initialize_orchestration_pipeline()
+    assert res_env["status_code"] == 400
+    assert "Invalid environment ID" in res_env["error"]
+
+    bad_pipe = workflow_service.Client({**base, "pipeline_id": "../evil"}, logger)
+    res_pipe = await bad_pipe.initialize_orchestration_pipeline()
+    assert res_pipe["status_code"] == 400
+    assert "Invalid pipeline ID" in res_pipe["error"]
+
+    bad_comp = workflow_service.Client(
+        {**base, "composer_environment": "env; rm -rf /"}, logger
+    )
+    res_comp = await bad_comp.initialize_orchestration_pipeline()
+    assert res_comp["status_code"] == 400
+    assert "Invalid Composer environment" in res_comp["error"]
+
+
+def test_load_workflow_files_ignores_yaml_directories(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "deployment.yaml").write_text("environments: {}\n", encoding="utf-8")
+    (tmp_path / "real-pipeline.yaml").write_text("pipelineId: real\n", encoding="utf-8")
+    (tmp_path / "folder.yaml").mkdir()
+
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    res = client.load_workflow_files()
+    assert res["success"] is True
+    assert [f["file_name"] for f in res["workflow_files"]] == ["real-pipeline.yaml"]
+
+
+def test_get_deployment_config_malformed_yaml(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "deployment.yaml").write_text("environments: [unclosed", encoding="utf-8")
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    res = client.get_deployment_config()
+    assert res["success"] is False
+    assert res["status_code"] == 400
+    assert "Invalid YAML syntax" in res["error"]
+
+
+async def test_malformed_json_body_returns_400(monkeypatch, jp_fetch):
+    mocks.patch_mocks(monkeypatch)
+    res = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/create-pipeline",
+        method="POST",
+        body="{not-valid-json",
+        raise_error=False,
+    )
+    assert res.code == 400
+    assert json.loads(res.body)["success"] is False
