@@ -879,7 +879,10 @@ async def test_list_pipelines_controller_and_service(monkeypatch, jp_fetch):
 
     # Valid list response
     async def mock_list_cmd(cmd):
-        assert "--runner=projects/p1/locations/us-central1/environments/env1" in cmd
+        assert (
+            "--runner=//composer.googleapis.com/projects/p1/locations/us-central1/environments/env1"
+            in cmd
+        )
         return json.dumps(
             [
                 {
@@ -961,7 +964,7 @@ async def test_pipeline_action_controller_and_service(monkeypatch, jp_fetch):
     assert "triggered" in body["message"]
     assert (
         captured[0]
-        == "beta orchestration-pipelines trigger --bundle=bundle-1 --pipeline=my-pipe --runner=projects/proj1/locations/us-central1/environments/comp1 --async"
+        == "beta orchestration-pipelines trigger --bundle=bundle-1 --pipeline=my-pipe --runner=//composer.googleapis.com/projects/proj1/locations/us-central1/environments/comp1 --async"
     )
 
 

@@ -29,6 +29,7 @@ from google.cloud.jupyter_config.config import async_run_gcloud_subcommand
 
 from scheduler_jupyter_plugin import credentials, urls
 from scheduler_jupyter_plugin.commons.constants import (
+    COMPOSER_SERVICE_NAME,
     CONTENT_TYPE,
     HTTP_STATUS_BAD_REQUEST,
     HTTP_STATUS_INTERNAL_SERVER_ERROR,
@@ -885,6 +886,22 @@ class Client:
                 "resource_types": [default_profile],
             }
 
+    async def _build_composer_runner(
+        self, project_id: str, region_id: str, composer_environment: str
+    ) -> str:
+        composer_url = await urls.gcp_service_url(COMPOSER_SERVICE_NAME)
+        service_domain = (
+            composer_url.split("//")[-1].split("/")[0]
+            if composer_url
+            else "composer.googleapis.com"
+        )
+        if not service_domain:
+            service_domain = "composer.googleapis.com"
+        return (
+            f"//{service_domain}/projects/{project_id}"
+            f"/locations/{region_id}/environments/{composer_environment}"
+        )
+
     async def list_pipelines(
         self, project_id: str, region_id: str, composer_environment: str
     ) -> Dict[str, Any]:
@@ -911,9 +928,8 @@ class Client:
                     "error": "Invalid project_id, region_id, or composer_environment format.",
                 }
 
-            runner = (
-                f"projects/{project_id}/locations/{region_id}"
-                f"/environments/{composer_environment}"
+            runner = await self._build_composer_runner(
+                project_id, region_id, composer_environment
             )
             cmd = (
                 f"beta orchestration-pipelines list "
@@ -1061,9 +1077,8 @@ class Client:
                     "error": "Invalid identifier format in pipeline action request.",
                 }
 
-            runner = (
-                f"projects/{project_id}/locations/{region_id}"
-                f"/environments/{composer_environment}"
+            runner = await self._build_composer_runner(
+                project_id, region_id, composer_environment
             )
             cmd = (
                 f"beta orchestration-pipelines {action} "
