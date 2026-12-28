@@ -105,3 +105,20 @@ class PipelineActionSchema(BaseModel):
     class Config:
         alias_generator = to_camel
         allow_population_by_field_name = True
+
+
+class PipelineSaveSchema(BaseModel):
+    file_name: str
+    pipeline: Dict[str, Any]
+
+    class Config:
+        alias_generator = to_camel
+        allow_population_by_field_name = True
+
+
+class PipelineDeleteSchema(BaseModel):
+    file_name: str
+
+    class Config:
+        alias_generator = to_camel
+        allow_population_by_field_name = True

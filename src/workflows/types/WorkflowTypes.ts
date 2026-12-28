@@ -168,3 +168,108 @@ export interface IComposerEnvListResult {
   environments: IComposerEnvOption[];
   error?: string;
 }
+
+export type DagTaskType =
+  | 'bigquery_sql'
+  | 'spark_sql'
+  | 'notebook_spark'
+  | 'pyspark'
+  | 'python_airflow'
+  | 'dbt'
+  | 'dataform'
+  | 'bigquery_dts'
+  | 'custom';
+
+export interface IPipelineScheduleConfig {
+  interval?: string;
+  timezone?: string;
+  startTime?: string;
+  endTime?: string;
+  catchup?: boolean;
+  [key: string]: any;
+}
+
+export interface IPipelineTrigger {
+  schedule?: IPipelineScheduleConfig;
+  [key: string]: any;
+}
+
+export interface IPipelineAction {
+  actionKey: string;
+  taskType: DagTaskType;
+  name: string;
+  dependsOn: string[];
+  config: Record<string, any>;
+}
+
+export interface IPipelineDocument {
+  pipelineId: string;
+  description: string;
+  runner: string;
+  owner: string;
+  modelVersion: string;
+  defaults: Record<string, any>;
+  triggers: IPipelineTrigger[];
+  actions: IPipelineAction[];
+  extraFields?: Record<string, any>;
+}
+
+export interface IGetPipelineContentResponse {
+  success: boolean;
+  status_code?: number;
+  file_name?: string;
+  file_path?: string;
+  pipeline?: IPipelineDocument;
+  raw_yaml?: string;
+  error?: string;
+}
+
+export interface ISavePipelineContentResponse {
+  success: boolean;
+  status_code?: number;
+  file_name?: string;
+  file_path?: string;
+  pipeline?: IPipelineDocument;
+  raw_yaml?: string;
+  message?: string;
+  error?: string;
+}
+
+export interface IDeletePipelineResponse {
+  success: boolean;
+  status_code?: number;
+  file_name?: string;
+  removed_from_deployment?: boolean;
+  message?: string;
+  error?: string;
+}
+
+export interface IDagPosition {
+  x: number;
+  y: number;
+}
+
+export interface IScheduleNodeData {
+  kind: 'schedule';
+  schedule: IPipelineScheduleConfig;
+}
+
+export interface ITaskNodeData {
+  kind: 'task';
+  action: IPipelineAction;
+  subtitle: string;
+  footerLabel: string;
+}
+
+export interface IDagGraphNode {
+  id: string;
+  type: 'scheduleTrigger' | 'taskNode';
+  position: IDagPosition;
+  data: IScheduleNodeData | ITaskNodeData;
+}
+
+export interface IDagGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+}

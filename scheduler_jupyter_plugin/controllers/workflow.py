@@ -27,7 +27,9 @@ from scheduler_jupyter_plugin.models.workflowSchemas import (
     CreatePipelineSchema,
     DeploymentConfigSchema,
     PipelineActionSchema,
+    PipelineDeleteSchema,
     PipelineInitializationSchema,
+    PipelineSaveSchema,
 )
 from scheduler_jupyter_plugin.services import workflow
 
@@ -215,3 +217,43 @@ class PipelineActionController(_BaseWorkflowController):
             self._send_result(result)
         except Exception as e:
             self._handle_unexpected_error("executing pipeline action", e)
+
+
+class PipelineContentController(_BaseWorkflowController):
+    @tornado.web.authenticated
+    async def get(self) -> None:
+        """Handles GET request to read and normalize a pipeline YAML file."""
+        try:
+            file_name = self.get_argument("file_name", "")
+            client = await self._create_client()
+            self._send_result(client.get_pipeline_content(file_name))
+        except Exception as e:
+            self._handle_unexpected_error("reading pipeline content", e)
+
+    @tornado.web.authenticated
+    async def post(self) -> None:
+        """Handles POST request to validate and save a pipeline YAML file."""
+        validated = self._parse_json_model(PipelineSaveSchema)
+        if validated is None:
+            return
+        try:
+            client = await self._create_client()
+            self._send_result(
+                client.save_pipeline_content(validated.file_name, validated.pipeline)
+            )
+        except Exception as e:
+            self._handle_unexpected_error("saving pipeline content", e)
+
+
+class DeletePipelineController(_BaseWorkflowController):
+    @tornado.web.authenticated
+    async def post(self) -> None:
+        """Handles POST request to delete a local pipeline YAML file."""
+        validated = self._parse_json_model(PipelineDeleteSchema)
+        if validated is None:
+            return
+        try:
+            client = await self._create_client()
+            self._send_result(client.delete_pipeline_file(validated.file_name))
+        except Exception as e:
+            self._handle_unexpected_error("deleting pipeline file", e)

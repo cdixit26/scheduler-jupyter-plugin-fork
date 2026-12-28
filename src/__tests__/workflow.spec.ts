@@ -121,4 +121,37 @@ describe('WorkflowService', () => {
     expect(res.environments).toEqual([]);
     expect(mockMakeRequest).not.toHaveBeenCalled();
   });
+
+  it('calls pipeline content get, save, and delete endpoints', async () => {
+    const sampleDoc = {
+      pipelineId: 'demo',
+      description: '',
+      runner: 'airflow',
+      owner: 'eng',
+      modelVersion: '1.0',
+      defaults: {},
+      triggers: [],
+      actions: []
+    };
+    mockMakeRequest.mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({ success: true, pipeline: sampleDoc })
+    } as unknown as Response);
+
+    const getRes = await WorkflowService.getPipelineContent('demo.yaml');
+    expect(getRes.success).toBe(true);
+    expect(mockMakeRequest.mock.calls[0][0]).toContain(
+      'api/workflow-orchestration/pipeline-content?file_name=demo.yaml'
+    );
+
+    const saveRes = await WorkflowService.savePipelineContent(
+      'demo.yaml',
+      sampleDoc
+    );
+    expect(saveRes.success).toBe(true);
+
+    const delRes = await WorkflowService.deletePipeline('demo.yaml');
+    expect(delRes.success).toBe(true);
+  });
 });

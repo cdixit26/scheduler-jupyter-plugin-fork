@@ -236,6 +236,8 @@ def setup_handlers(web_app):
                 "api/workflow-orchestration/resource-types": workflow.ResourceTypesController,
                 "api/workflow-orchestration/pipelines": workflow.ListPipelinesController,
                 "api/workflow-orchestration/pipeline-action": workflow.PipelineActionController,
+                "api/workflow-orchestration/pipeline-content": workflow.PipelineContentController,
+                "api/workflow-orchestration/delete-pipeline": workflow.DeletePipelineController,
             }
         )
 

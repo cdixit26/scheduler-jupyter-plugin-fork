@@ -1038,3 +1038,147 @@ async def test_malformed_json_body_returns_400(monkeypatch, jp_fetch):
     )
     assert res.code == 400
     assert json.loads(res.body)["success"] is False
+
+
+def test_pipeline_content_get_with_jinja_placeholders(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    sample = (
+        "pipelineId: test-aditee\n"
+        "runner: airflow\n"
+        "defaults:\n"
+        "  projectId: {{ project }}\n"
+        "  location: {{ region }}\n"
+        "triggers:\n"
+        "  - schedule:\n"
+        "      interval: '0 2 * * *'\n"
+        "      timezone: UTC\n"
+        "actions:\n"
+        "  - bigquery:\n"
+        "      name: bq_task\n"
+        "      query: SELECT 1;\n"
+        "  - pyspark:\n"
+        "      name: spark_task\n"
+        "      dependsOn:\n"
+        "        - bq_task\n"
+        "      mainFilePath: scripts/job.py\n"
+        "  - pipeline:\n"
+        "      name: df_task\n"
+        "      dataform:\n"
+        "        dataform:\n"
+        "          localWorker:\n"
+        "            projectDirectoryPath: df_dir\n"
+    )
+    (tmp_path / "test-aditee.yaml").write_text(sample, encoding="utf-8")
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    res = client.get_pipeline_content("test-aditee.yaml")
+    assert res["success"] is True
+    assert res["pipeline"]["defaults"]["projectId"] == "{{ project }}"
+    assert [a["taskType"] for a in res["pipeline"]["actions"]] == [
+        "bigquery_sql",
+        "pyspark",
+        "dataform",
+    ]
+    assert res["pipeline"]["actions"][1]["dependsOn"] == ["bq_task"]
+
+
+def test_pipeline_content_rejects_traversal_and_reserved(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "deployment.yaml").write_text("environments: {}\n", encoding="utf-8")
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    for bad in ("", "../secret.yaml", "sub/a.yaml", "deployment.yaml", "notes.txt"):
+        res = client.get_pipeline_content(bad)
+        assert res["status_code"] == 400
+    missing = client.get_pipeline_content("missing.yaml")
+    assert missing["status_code"] == 404
+
+
+def test_pipeline_content_save_roundtrip_and_duplicate_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "pipe.yaml").write_text("pipelineId: pipe\nactions: []\n", encoding="utf-8")
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    doc = {
+        "pipelineId": "pipe",
+        "description": "desc",
+        "runner": "airflow",
+        "owner": "team",
+        "modelVersion": "1.0",
+        "defaults": {"projectId": "{{ project }}"},
+        "triggers": [{"schedule": {"interval": "0 2 * * *", "timezone": "UTC"}}],
+        "actions": [
+            {"actionKey": "bigquery", "name": "t1", "dependsOn": [], "config": {"query": "SELECT 1;"}},
+            {"actionKey": "pyspark", "name": "t2", "dependsOn": ["t1"], "config": {"mainFilePath": "a.py"}},
+        ],
+        "extraFields": {"customMeta": "keep-me"},
+    }
+    saved = client.save_pipeline_content("pipe.yaml", doc)
+    assert saved["success"] is True
+    reloaded = client.get_pipeline_content("pipe.yaml")
+    assert reloaded["pipeline"]["extraFields"] == {"customMeta": "keep-me"}
+    assert reloaded["pipeline"]["actions"][1]["dependsOn"] == ["t1"]
+
+    dup = client.save_pipeline_content(
+        "pipe.yaml",
+        {**doc, "actions": [doc["actions"][0], doc["actions"][0]]},
+    )
+    assert dup["status_code"] == 400
+    assert "Duplicate task name" in dup["error"]
+
+
+def test_delete_pipeline_soft_deletes_and_updates_deployment_yaml(tmp_path, monkeypatch):
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "pipe.yaml").write_text("pipelineId: pipe\n", encoding="utf-8")
+    (tmp_path / "deployment.yaml").write_text(
+        "environments:\n  dev:\n    pipelines:\n      - source: pipe.yaml\n      - source: keep.yaml\n",
+        encoding="utf-8",
+    )
+    client = workflow_service.Client(
+        {"access_token": "t", "project_id": "p", "region_id": "us-central1"},
+        MagicMock(),
+    )
+    res = client.delete_pipeline_file("pipe.yaml")
+    assert res["success"] is True
+    assert res["removed_from_deployment"] is True
+    assert not (tmp_path / "pipe.yaml").exists()
+    dep = client.get_deployment_config()
+    assert dep["environments"]["dev"]["pipelines"] == [{"source": "keep.yaml"}]
+
+
+async def test_pipeline_content_and_delete_controllers(monkeypatch, jp_fetch, tmp_path):
+    mocks.patch_mocks(monkeypatch)
+    monkeypatch.setattr(os, "getcwd", lambda: str(tmp_path))
+    (tmp_path / "demo.yaml").write_text("pipelineId: demo\nactions: []\n", encoding="utf-8")
+
+    res_get = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipeline-content",
+        params={"file_name": "demo.yaml"},
+    )
+    assert res_get.code == 200
+    assert json.loads(res_get.body)["pipeline"]["pipelineId"] == "demo"
+
+    res_save = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/pipeline-content",
+        method="POST",
+        body=json.dumps({"fileName": "demo.yaml", "pipeline": {"pipelineId": "demo", "actions": []}}),
+    )
+    assert res_save.code == 200
+    assert json.loads(res_save.body)["success"] is True
+
+    res_del = await jp_fetch(
+        "scheduler-plugin",
+        "api/workflow-orchestration/delete-pipeline",
+        method="POST",
+        body=json.dumps({"fileName": "demo.yaml"}),
+    )
+    assert res_del.code == 200
+    assert not (tmp_path / "demo.yaml").exists()

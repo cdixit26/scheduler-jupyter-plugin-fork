@@ -21,7 +21,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import aiohttp
 import yaml
@@ -33,6 +33,7 @@ from scheduler_jupyter_plugin.commons.constants import (
     CONTENT_TYPE,
     HTTP_STATUS_BAD_REQUEST,
     HTTP_STATUS_INTERNAL_SERVER_ERROR,
+    HTTP_STATUS_NOT_FOUND,
     HTTP_STATUS_OK,
     WORKFLOW_ORCHESTRATION_REQUIRED_APIS,
 )
@@ -68,6 +69,66 @@ SAFE_COMPOSER_PATTERN = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 SAFE_SERVICE_ACCOUNT_PATTERN = re.compile(r"^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9.-]+$")
 BUCKET_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$")
 ALLOWED_PIPELINE_ACTIONS = ("trigger", "pause", "unpause")
+MAX_PIPELINE_FILE_BYTES = 2 * 1024 * 1024
+JINJA_VALUE_PATTERN = re.compile(
+    r"^(\s*(?:[^:#\n]+:|-\s))\s*(\{\{[^{}]+\}\})(\s*(?:#.*)?)$", re.MULTILINE
+)
+_PIPELINE_KNOWN_KEYS = {
+    "pipelineId", "description", "runner", "owner",
+    "modelVersion", "defaults", "triggers", "actions",
+}
+_ACTION_KEY_TO_TASK_TYPE = {
+    "bigquery": "bigquery_sql", "bigQuery": "bigquery_sql",
+    "bigquerySql": "bigquery_sql", "sql": "bigquery_sql",
+    "sparkSql": "spark_sql", "spark_sql": "spark_sql",
+    "notebook": "notebook_spark", "sparkNotebook": "notebook_spark",
+    "pyspark": "pyspark", "pySpark": "pyspark",
+    "python": "python_airflow", "pythonScript": "python_airflow",
+    "dbt": "dbt", "dataform": "dataform",
+    "dts": "bigquery_dts", "bigqueryDataTransfer": "bigquery_dts",
+    "dataTransfer": "bigquery_dts",
+}
+
+
+def _err(status_code: int, message: str) -> Dict[str, Any]:
+    return {"success": False, "status_code": status_code, "error": message}
+
+
+def _safe_load_pipeline_yaml(raw_text: str) -> Any:
+    """Quotes unquoted Jinja placeholders like {{ project }} before yaml.safe_load."""
+    sanitized = JINJA_VALUE_PATTERN.sub(r'\1 "\2"\3', raw_text)
+    return yaml.safe_load(sanitized)
+
+
+def _infer_task_type(action_key: str, body: Dict[str, Any]) -> str:
+    """Maps a pipeline YAML action wrapper key and body to a canonical taskType."""
+    if action_key in _ACTION_KEY_TO_TASK_TYPE:
+        return _ACTION_KEY_TO_TASK_TYPE[action_key]
+    if action_key == "pipeline":
+        if "dataform" in body:
+            return "dataform"
+        if "dbt" in body:
+            return "dbt"
+    return "custom"
+
+
+def _atomic_write_text(file_path: str, content: str, prefix: str) -> None:
+    """Atomically writes UTF-8 text to file_path via temp file + os.replace."""
+    tmp_path: Optional[str] = None
+    try:
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=prefix, suffix=".yaml.tmp", dir=os.path.dirname(file_path)
+        )
+        with os.fdopen(fd, "w", encoding="utf-8") as tmp_file:
+            tmp_file.write(content)
+        os.replace(tmp_path, file_path)
+        tmp_path = None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
 
 
 def _extract_subprocess_error(err: subprocess.CalledProcessError) -> str:
@@ -1113,3 +1174,204 @@ class Client:
                 "status_code": HTTP_STATUS_INTERNAL_SERVER_ERROR,
                 "error": str(e),
             }
+
+    def _resolve_existing_pipeline(
+        self, file_name: str
+    ) -> Tuple[Optional[str], Optional[str], Optional[Dict[str, Any]]]:
+        """Validates pipeline file_name, workspace boundary, and existence."""
+        clean = (file_name or "").strip()
+        if not clean:
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "Pipeline file name is required.")
+        if "/" in clean or "\\" in clean or ".." in clean:
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "Invalid pipeline file name: path traversal is not allowed.")
+        if not clean.endswith((".yaml", ".yml")):
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "Pipeline file must have a .yaml or .yml extension.")
+        stem = clean.rsplit(".", 1)[0]
+        if not stem or not SAFE_NAME_PATTERN.match(stem):
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "Invalid pipeline file name format.")
+        if stem == "deployment":
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "'deployment.yaml' cannot be edited as a pipeline.")
+
+        workspace_dir = os.path.realpath(os.getcwd())
+        resolved = os.path.realpath(os.path.join(workspace_dir, clean))
+        if not resolved.startswith(workspace_dir + os.sep):
+            return None, None, _err(HTTP_STATUS_BAD_REQUEST, "Pipeline path escapes workspace directory.")
+        if not os.path.isfile(resolved):
+            return None, None, _err(HTTP_STATUS_NOT_FOUND, f"Pipeline file '{clean}' not found.")
+        return clean, resolved, None
+
+    def _normalize_pipeline_doc(
+        self, parsed: Dict[str, Any], default_id: str
+    ) -> Dict[str, Any]:
+        """Normalizes a parsed pipeline YAML mapping for frontend DAG editing."""
+        triggers = [
+            dict(t) for t in (parsed.get("triggers") or []) if isinstance(t, dict)
+        ] if isinstance(parsed.get("triggers"), list) else []
+
+        actions: List[Dict[str, Any]] = []
+        raw_actions = parsed.get("actions")
+        if isinstance(raw_actions, list):
+            for idx, entry in enumerate(raw_actions):
+                if not isinstance(entry, dict) or not entry:
+                    continue
+                if len(entry) == 1 and isinstance(next(iter(entry.values())), dict):
+                    action_key = str(next(iter(entry.keys())))
+                    body = dict(next(iter(entry.values())))
+                else:
+                    action_key, body = "custom", dict(entry)
+                raw_deps = body.get("dependsOn")
+                depends_on = [str(d) for d in raw_deps if d] if isinstance(raw_deps, list) else []
+                actions.append({
+                    "actionKey": action_key,
+                    "taskType": _infer_task_type(action_key, body),
+                    "name": str(body.get("name") or f"task_{idx + 1}"),
+                    "dependsOn": depends_on,
+                    "config": body,
+                })
+
+        defaults = parsed.get("defaults")
+        extra_fields = {str(k): v for k, v in parsed.items() if str(k) not in _PIPELINE_KNOWN_KEYS}
+        return {
+            "pipelineId": str(parsed.get("pipelineId") or default_id),
+            "description": str(parsed.get("description") or ""),
+            "runner": str(parsed.get("runner") or "airflow"),
+            "owner": str(parsed.get("owner") or ""),
+            "modelVersion": str(parsed.get("modelVersion") or "1.0"),
+            "defaults": dict(defaults) if isinstance(defaults, dict) else {},
+            "triggers": triggers,
+            "actions": actions,
+            "extraFields": extra_fields,
+        }
+
+    def get_pipeline_content(self, file_name: str) -> Dict[str, Any]:
+        """Reads and normalizes a workspace pipeline YAML file."""
+        clean_name, resolved, err_resp = self._resolve_existing_pipeline(file_name)
+        if err_resp or not clean_name or not resolved:
+            return err_resp or _err(HTTP_STATUS_BAD_REQUEST, "Invalid pipeline file.")
+        try:
+            if os.path.getsize(resolved) > MAX_PIPELINE_FILE_BYTES:
+                return _err(HTTP_STATUS_BAD_REQUEST, f"Pipeline file '{clean_name}' exceeds maximum size limit.")
+            with open(resolved, "r", encoding="utf-8") as f:
+                raw_yaml = f.read()
+            parsed = (_safe_load_pipeline_yaml(raw_yaml) if raw_yaml.strip() else {}) or {}
+            if not isinstance(parsed, dict):
+                return _err(HTTP_STATUS_BAD_REQUEST, f"'{clean_name}' must contain a YAML mapping at the root.")
+            stem = clean_name.rsplit(".", 1)[0]
+            return {
+                "success": True,
+                "status_code": HTTP_STATUS_OK,
+                "file_name": clean_name,
+                "file_path": resolved,
+                "pipeline": self._normalize_pipeline_doc(parsed, stem),
+                "raw_yaml": raw_yaml,
+            }
+        except yaml.YAMLError as ye:
+            return _err(HTTP_STATUS_BAD_REQUEST, f"Invalid YAML syntax in '{clean_name}': {ye}")
+        except Exception as e:
+            self.log.error(f"Error reading pipeline '{clean_name}': {e}", exc_info=True)
+            return _err(HTTP_STATUS_INTERNAL_SERVER_ERROR, str(e))
+
+    def save_pipeline_content(
+        self, file_name: str, pipeline: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Validates and atomically writes normalized pipeline changes back to YAML."""
+        clean_name, resolved, err_resp = self._resolve_existing_pipeline(file_name)
+        if err_resp or not clean_name or not resolved:
+            return err_resp or _err(HTTP_STATUS_BAD_REQUEST, "Invalid pipeline file.")
+        try:
+            stem = clean_name.rsplit(".", 1)[0]
+            seen_names = set()
+            serialized_actions: List[Dict[str, Any]] = []
+            for action in pipeline.get("actions") or []:
+                if not isinstance(action, dict):
+                    continue
+                task_name = str(action.get("name") or "").strip()
+                if not task_name:
+                    return _err(HTTP_STATUS_BAD_REQUEST, "Each task must have a non-empty name.")
+                if task_name in seen_names:
+                    return _err(HTTP_STATUS_BAD_REQUEST, f"Duplicate task name '{task_name}'.")
+                seen_names.add(task_name)
+
+                action_key = str(action.get("actionKey") or "custom").strip() or "custom"
+                body = dict(action["config"]) if isinstance(action.get("config"), dict) else {}
+                body["name"] = task_name
+                deps = [str(d).strip() for d in (action.get("dependsOn") or []) if str(d).strip()]
+                if deps:
+                    body["dependsOn"] = deps
+                else:
+                    body.pop("dependsOn", None)
+                serialized_actions.append({action_key: body})
+
+            yaml_doc: Dict[str, Any] = {
+                "pipelineId": str(pipeline.get("pipelineId") or stem),
+                "description": str(pipeline.get("description") or ""),
+                "runner": str(pipeline.get("runner") or "airflow"),
+                "owner": str(pipeline.get("owner") or ""),
+                "modelVersion": str(pipeline.get("modelVersion") or "1.0"),
+                "defaults": dict(pipeline["defaults"]) if isinstance(pipeline.get("defaults"), dict) else {},
+            }
+            if isinstance(pipeline.get("triggers"), list) and pipeline["triggers"]:
+                yaml_doc["triggers"] = pipeline["triggers"]
+            yaml_doc["actions"] = serialized_actions
+            if isinstance(pipeline.get("extraFields"), dict):
+                for k, v in pipeline["extraFields"].items():
+                    if str(k) not in yaml_doc:
+                        yaml_doc[str(k)] = v
+
+            output_yaml = yaml.safe_dump(
+                yaml_doc, sort_keys=False, default_flow_style=False, allow_unicode=True
+            )
+            _atomic_write_text(resolved, output_yaml, ".pipeline.")
+            return {
+                "success": True,
+                "status_code": HTTP_STATUS_OK,
+                "file_name": clean_name,
+                "file_path": resolved,
+                "pipeline": self._normalize_pipeline_doc(yaml_doc, stem),
+                "raw_yaml": output_yaml,
+                "message": f"Pipeline '{clean_name}' saved successfully.",
+            }
+        except Exception as e:
+            self.log.error(f"Error saving pipeline '{clean_name}': {e}", exc_info=True)
+            return _err(HTTP_STATUS_INTERNAL_SERVER_ERROR, str(e))
+
+    def delete_pipeline_file(self, file_name: str) -> Dict[str, Any]:
+        """Soft-deletes a local pipeline YAML and removes its deployment.yaml references."""
+        clean_name, resolved, err_resp = self._resolve_existing_pipeline(file_name)
+        if err_resp or not clean_name or not resolved:
+            return err_resp or _err(HTTP_STATUS_BAD_REQUEST, "Invalid pipeline file.")
+        try:
+            os.unlink(resolved)
+            removed_from_deployment = False
+            deployment_path = os.path.join(os.path.realpath(os.getcwd()), "deployment.yaml")
+            if os.path.isfile(deployment_path):
+                with open(deployment_path, "r", encoding="utf-8") as df:
+                    dep_doc = yaml.safe_load(df) or {}
+                if isinstance(dep_doc, dict) and isinstance(dep_doc.get("environments"), dict):
+                    changed = False
+                    for env_cfg in dep_doc["environments"].values():
+                        if isinstance(env_cfg, dict) and isinstance(env_cfg.get("pipelines"), list):
+                            kept = [
+                                p for p in env_cfg["pipelines"]
+                                if os.path.basename((p.get("source", "") if isinstance(p, dict) else str(p)).strip()) != clean_name
+                            ]
+                            if len(kept) != len(env_cfg["pipelines"]):
+                                changed = True
+                                removed_from_deployment = True
+                                env_cfg["pipelines"] = kept
+                    if changed:
+                        _atomic_write_text(
+                            deployment_path,
+                            yaml.safe_dump(dep_doc, sort_keys=False, default_flow_style=False),
+                            ".deployment.",
+                        )
+            return {
+                "success": True,
+                "status_code": HTTP_STATUS_OK,
+                "file_name": clean_name,
+                "removed_from_deployment": removed_from_deployment,
+                "message": f"Pipeline '{clean_name}' deleted successfully.",
+            }
+        except Exception as e:
+            self.log.error(f"Error deleting pipeline '{clean_name}': {e}", exc_info=True)
+            return _err(HTTP_STATUS_INTERNAL_SERVER_ERROR, str(e))

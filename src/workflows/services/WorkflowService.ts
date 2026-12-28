@@ -20,15 +20,19 @@ import { ServerConnection } from '@jupyterlab/services';
 import {
   IComposerEnvListResult,
   ICreatePipelineResponse,
+  IDeletePipelineResponse,
   IDeploymentConfigResponse,
   IDeploymentEnvironmentConfig,
+  IGetPipelineContentResponse,
   IInitializePipelinePayload,
   IInitializePipelineResponse,
   IListPipelinesResponse,
   ILoadWorkflowFilesResponse,
   IPipelineActionPayload,
   IPipelineActionResponse,
+  IPipelineDocument,
   IResourceTypesResponse,
+  ISavePipelineContentResponse,
   IWorkflowApiStatusResponse
 } from '../types/WorkflowTypes';
 
@@ -201,6 +205,41 @@ export class WorkflowService {
       {
         method: 'POST',
         body: JSON.stringify(payload)
+      }
+    );
+  }
+
+  static async getPipelineContent(
+    fileName: string
+  ): Promise<IGetPipelineContentResponse> {
+    const params = new URLSearchParams({ file_name: fileName });
+    return workflowFetch<IGetPipelineContentResponse>(
+      `api/workflow-orchestration/pipeline-content?${params.toString()}`,
+      { method: 'GET' }
+    );
+  }
+
+  static async savePipelineContent(
+    fileName: string,
+    pipeline: IPipelineDocument
+  ): Promise<ISavePipelineContentResponse> {
+    return workflowFetch<ISavePipelineContentResponse>(
+      'api/workflow-orchestration/pipeline-content',
+      {
+        method: 'POST',
+        body: JSON.stringify({ fileName, pipeline })
+      }
+    );
+  }
+
+  static async deletePipeline(
+    fileName: string
+  ): Promise<IDeletePipelineResponse> {
+    return workflowFetch<IDeletePipelineResponse>(
+      'api/workflow-orchestration/delete-pipeline',
+      {
+        method: 'POST',
+        body: JSON.stringify({ fileName })
       }
     );
   }
