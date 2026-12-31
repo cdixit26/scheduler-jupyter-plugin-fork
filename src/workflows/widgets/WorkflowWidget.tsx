@@ -37,7 +37,12 @@ import { InitializePipelineWidget } from '../components/InitializePipelineForm';
 import { DeploymentConfigWidget } from '../components/DeploymentConfigView';
 import { PipelinesManagementWidget } from '../components/PipelinesManagementView';
 import { OrchestrationPipelineInfoWidget } from '../components/OrchestrationPipelineInfo';
-import { openOrFocusMainWidget } from '../utils/WorkflowUtils';
+import { DagEditorWidget } from '../components/dag/DagEditorView';
+import { IWorkflowFile } from '../types/WorkflowTypes';
+import {
+  openOrFocusMainWidget,
+  refreshFileBrowser
+} from '../utils/WorkflowUtils';
 
 interface IWorkflowPanelProps {
   app: JupyterLab;
@@ -118,6 +123,42 @@ const WorkflowPanelComponent: React.FC<IWorkflowPanelProps> = ({
     });
   }, [app, themeManager]);
 
+  const handleOpenDagEditor = useCallback(
+    (file: IWorkflowFile) => {
+      const widgetId = `workflow-dag-${file.file_name}`;
+      const stem = file.file_name.replace(/\.ya?ml$/i, '');
+      openOrFocusMainWidget(app, widgetId, () => {
+        const ref: { current: MainAreaWidget<DagEditorWidget> | null } = {
+          current: null
+        };
+        const content = new DagEditorWidget(themeManager, {
+          app,
+          fileName: file.file_name,
+          onOpenDeploymentConfig: handleOpenDeploymentConfig,
+          onOpenPipelinesManagement: handleOpenPipelinesManagement,
+          onPipelineDeleted: () => {
+            refreshFileBrowser(app);
+            handleRefresh();
+          },
+          onCloseWidget: () => ref.current?.close()
+        });
+        const widget = new MainAreaWidget<DagEditorWidget>({ content });
+        ref.current = widget;
+        widget.title.label = `DAG of ${stem}`;
+        widget.title.icon = iconOrchestrationPipeline;
+        widget.title.closable = true;
+        return widget;
+      });
+    },
+    [
+      app,
+      themeManager,
+      handleOpenDeploymentConfig,
+      handleOpenPipelinesManagement,
+      handleRefresh
+    ]
+  );
+
   return (
     <div className="workflow-panel-root">
       <TitleComponent
@@ -135,6 +176,7 @@ const WorkflowPanelComponent: React.FC<IWorkflowPanelProps> = ({
         onOpenDeploymentConfig={handleOpenDeploymentConfig}
         onOpenPipelinesManagement={handleOpenPipelinesManagement}
         onOpenLearnMore={handleOpenLearnMore}
+        onOpenDagEditor={handleOpenDagEditor}
       />
     </div>
   );

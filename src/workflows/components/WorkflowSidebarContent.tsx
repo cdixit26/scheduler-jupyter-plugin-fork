@@ -46,6 +46,7 @@ export interface IWorkflowSidebarContentProps {
   onOpenDeploymentConfig: () => void;
   onOpenPipelinesManagement: () => void;
   onOpenLearnMore: () => void;
+  onOpenDagEditor?: (file: IWorkflowFile) => void;
 }
 
 export const WorkflowSidebarContent: React.FC<IWorkflowSidebarContentProps> = ({
@@ -55,7 +56,8 @@ export const WorkflowSidebarContent: React.FC<IWorkflowSidebarContentProps> = ({
   onOpenInitialize,
   onOpenDeploymentConfig,
   onOpenPipelinesManagement,
-  onOpenLearnMore
+  onOpenLearnMore,
+  onOpenDagEditor
 }) => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loginError, setLoginError] = useState<boolean>(false);
@@ -337,11 +339,13 @@ export const WorkflowSidebarContent: React.FC<IWorkflowSidebarContentProps> = ({
                   }`}
                   onClick={() => {
                     setSelectedItem(file.file_path);
+                    onOpenDagEditor?.(file);
                   }}
                   onKeyDown={e => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
                       setSelectedItem(file.file_path);
+                      onOpenDagEditor?.(file);
                     }
                   }}
                 >
