@@ -19,10 +19,17 @@ import {
   DagTaskType,
   IDagGraphEdge,
   IDagGraphNode,
+  IKeyValuePair,
   IPipelineAction,
   IPipelineDocument,
   IPipelineScheduleConfig
 } from '../types/WorkflowTypes';
+
+const FORBIDDEN_RECORD_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype'
+]);
 
 export const SCHEDULE_NODE_ID = '__schedule_trigger__';
 const VERTICAL_GAP = 165;
@@ -66,15 +73,21 @@ export const TASK_TYPE_LABELS: Record<
 
 export function getTaskFooterSummary(action: IPipelineAction): string {
   const cfg = action.config || {};
-  if (typeof cfg.query === 'string' || typeof cfg.sql === 'string') {
+  if (
+    typeof cfg.query === 'string' ||
+    typeof cfg.sql === 'string' ||
+    typeof cfg.query?.inline === 'string'
+  ) {
     return 'inline script';
   }
   const path = [
     cfg.sqlFilePath,
+    cfg.query?.path,
     cfg.mainFilePath,
     cfg.notebookPath,
     cfg.scriptPath,
     cfg.projectDirectoryPath,
+    cfg.transferConfigId,
     cfg.dataform?.dataform?.localWorker?.projectDirectoryPath
   ].find(v => typeof v === 'string' && v.trim().length > 0);
   return path ? path.trim() : action.actionKey;
@@ -279,6 +292,11 @@ export function updateTaskMetadata(
           ...(updates.configUpdates || {}),
           name: finalName
         };
+        Object.keys(nextConfig).forEach(k => {
+          if (nextConfig[k] === undefined) {
+            delete nextConfig[k];
+          }
+        });
         if (finalDeps.length > 0) {
           nextConfig.dependsOn = finalDeps;
         } else {
@@ -301,5 +319,63 @@ export function updateTaskMetadata(
       }
       return a;
     })
+  };
+}
+
+export function recordToPairs(record?: Record<string, any>): IKeyValuePair[] {
+  return record && typeof record === 'object'
+    ? Object.entries(record).map(([key, v]) => ({
+        key,
+        value: v === null || v === undefined ? '' : String(v)
+      }))
+    : [];
+}
+
+export function pairsToRecord(
+  pairs: IKeyValuePair[]
+): Record<string, string> | undefined {
+  const out: Record<string, string> = {};
+  pairs.forEach(({ key, value }) => {
+    const k = key.trim();
+    if (k && !FORBIDDEN_RECORD_KEYS.has(k)) {
+      out[k] = value;
+    }
+  });
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function generateUniqueTaskName(
+  actions: IPipelineAction[],
+  prefix: string
+): string {
+  const used = new Set(actions.map(a => a.name));
+  let idx = 1;
+  while (used.has(`${prefix}_${idx}`)) {
+    idx += 1;
+  }
+  return `${prefix}_${idx}`;
+}
+
+export function addTaskToPipeline(
+  pipeline: IPipelineDocument,
+  spec: {
+    actionKey: string;
+    taskType: DagTaskType;
+    defaultNamePrefix: string;
+    defaultConfig: Record<string, any>;
+  }
+): { pipeline: IPipelineDocument; taskName: string } {
+  const actions = pipeline.actions || [];
+  const taskName = generateUniqueTaskName(actions, spec.defaultNamePrefix);
+  const newAction: IPipelineAction = {
+    actionKey: spec.actionKey,
+    taskType: spec.taskType,
+    name: taskName,
+    dependsOn: [],
+    config: { ...spec.defaultConfig, name: taskName }
+  };
+  return {
+    pipeline: { ...pipeline, actions: [...actions, newAction] },
+    taskName
   };
 }

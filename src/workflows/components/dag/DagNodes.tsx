@@ -30,7 +30,7 @@ import {
   ITaskNodeData
 } from '../../types/WorkflowTypes';
 
-function renderTaskIcon(taskType: DagTaskType): React.ReactElement {
+export function renderTaskIcon(taskType: DagTaskType): React.ReactElement {
   switch (taskType) {
     case 'bigquery_sql':
       return <SearchIcon fontSize="small" />;

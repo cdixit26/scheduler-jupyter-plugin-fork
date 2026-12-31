@@ -273,3 +273,14 @@ export interface IDagGraphEdge {
   source: string;
   target: string;
 }
+
+export interface IKeyValuePair {
+  key: string;
+  value: string;
+}
+
+export interface ITaskTypeFormProps {
+  config: Record<string, any>;
+  onChange: (patch: Record<string, any>) => void;
+  disabled?: boolean;
+}

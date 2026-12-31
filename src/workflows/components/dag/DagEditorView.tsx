@@ -66,13 +66,16 @@ import {
   SCHEDULE_NODE_ID,
   TASK_TYPE_LABELS,
   addDependencyEdge,
+  addTaskToPipeline,
   extractScheduleConfig,
   pipelineToDagGraph,
   removeDependencyEdge,
   updateTaskMetadata,
   wouldCreateCycle
 } from '../../utils/DagGraphUtils';
+import { AddTaskDialog } from './AddTaskDialog';
 import { DAG_NODE_TYPES } from './DagNodes';
+import { ITaskTypeDefinition } from './taskTypes/TaskTypeRegistry';
 
 interface IDagEditorProps {
   app: JupyterLab;
@@ -101,6 +104,7 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
 
   const [runAnchor, setRunAnchor] = useState<null | HTMLElement>(null);
   const [moreAnchor, setMoreAnchor] = useState<null | HTMLElement>(null);
+  const [addTaskOpen, setAddTaskOpen] = useState<boolean>(false);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState<boolean>(false);
 
   const [scheduleDraft, setScheduleDraft] = useState<IPipelineScheduleConfig>(
@@ -198,6 +202,9 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
           setPipeline(resp.pipeline);
           if (nextSelected !== undefined) {
             setSelectedNodeId(nextSelected);
+            if (nextSelected) {
+              syncDrawerDrafts(resp.pipeline, nextSelected);
+            }
           }
           Notification.success(resp.message || 'Pipeline saved.', {
             autoClose: 3000
@@ -215,7 +222,7 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
         setIsSaving(false);
       }
     },
-    [fileName]
+    [fileName, syncDrawerDrafts]
   );
 
   const graph = useMemo(() => {
@@ -344,6 +351,15 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
     }
   };
 
+  const handleSelectTaskType = (def: ITaskTypeDefinition) => {
+    setAddTaskOpen(false);
+    if (!pipeline) {
+      return;
+    }
+    const { pipeline: nextDoc, taskName } = addTaskToPipeline(pipeline, def);
+    persistPipeline(nextDoc, taskName);
+  };
+
   const notifyInfo = (msg: string) =>
     Notification.info(msg, { autoClose: 3000 });
 
@@ -368,7 +384,8 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
           <button
             type="button"
             className="workflow-dag-toolbar-btn"
-            onClick={() => notifyInfo('Add Task dialog coming in next step.')}
+            disabled={!pipeline || isSaving}
+            onClick={() => setAddTaskOpen(true)}
           >
             <AddIcon fontSize="small" />
             <span>Add task</span>
@@ -723,6 +740,12 @@ const DagEditorInner: React.FC<IDagEditorProps> = ({
           </div>
         )}
       </div>
+
+      <AddTaskDialog
+        open={addTaskOpen}
+        onClose={() => setAddTaskOpen(false)}
+        onSelectTaskType={handleSelectTaskType}
+      />
 
       <Dialog
         open={deleteConfirmOpen}
